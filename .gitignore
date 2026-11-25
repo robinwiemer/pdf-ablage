@@ -1,0 +1,10 @@
+.build/
+dist/
+.DS_Store
+.swiftpm/
+.release-private/
+*.private-key
+*.p12
+.env
+.env.*
+__pycache__/
