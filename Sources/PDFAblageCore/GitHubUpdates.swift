@@ -43,6 +43,26 @@ public struct GitHubUpdateClient: Sendable {
         let data = try await get(path: "/releases/latest", token: token, missing: .noRelease)
         return try feedURL(for: JSONDecoder().decode(GitHubRelease.self, from: data))
     }
+    public func resolveFeedDownloadURL(_ assetURL: URL, token: String) async throws -> URL {
+        let prefix = "https://api.github.com/repos/\(repository)/releases/assets/"
+        guard assetURL.absoluteString.hasPrefix(prefix),
+              Int64(assetURL.absoluteString.dropFirst(prefix.count)) != nil,
+              !token.isEmpty, !token.contains(where: { $0.isWhitespace }) else { throw GitHubUpdateError.invalidResponse }
+        var request = URLRequest(url: assetURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
+        let (_, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw GitHubUpdateError.invalidResponse }
+        if http.statusCode == 401 { throw GitHubUpdateError.invalidToken }
+        guard http.statusCode == 200, let url = response.url, url.scheme == "https",
+              ["release-assets.githubusercontent.com", "objects.githubusercontent.com"].contains(url.host ?? "") else {
+            throw GitHubUpdateError.invalidResponse
+        }
+        // Sparkle forces Accept: application/rss+xml for feeds. Resolve GitHub's
+        // authenticated redirect first; its temporary CDN URL serves the XML
+        // regardless of Accept and must receive no GitHub credential.
+        return url
+    }
     public func feedURL(for release: GitHubRelease) throws -> URL {
         guard !release.draft, !release.prerelease,
               let feed = release.assets.first(where: { $0.name == "appcast.xml" && $0.state == "uploaded" && $0.id > 0 }),

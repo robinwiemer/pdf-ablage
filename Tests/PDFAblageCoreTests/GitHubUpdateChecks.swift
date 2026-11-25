@@ -2,13 +2,14 @@ import Foundation
 import PDFAblageCore
 
 private final class GitHubMockProtocol: URLProtocol, @unchecked Sendable {
+    static var responseURL: URL?
     static var handler: ((URLRequest) throws -> (Int, Data))?
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         do {
             let (status, data) = try Self.handler!(request)
-            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: Self.responseURL ?? request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
         } catch { client?.urlProtocol(self, didFailWithError: error) }
@@ -26,7 +27,7 @@ enum GitHubUpdateChecks {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [GitHubMockProtocol.self]
         let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel(); GitHubMockProtocol.handler = nil }
+        defer { session.invalidateAndCancel(); GitHubMockProtocol.handler = nil; GitHubMockProtocol.responseURL = nil }
         let client = try GitHubUpdateClient(repository: "owner/private-app", session: session)
         let release = #"{"draft":false,"prerelease":false,"assets":[{"id":101,"name":"appcast.xml","state":"uploaded","url":"https://untrusted.invalid/steal"},{"id":102,"name":"PDF-Ablage-0.3.1.zip","state":"uploaded"}]}"#
         var requests: [String] = []
@@ -42,6 +43,19 @@ enum GitHubUpdateChecks {
         let feed = try await client.latestFeedURL(token: "test-credential")
         try require(feed.absoluteString == "https://api.github.com/repos/owner/private-app/releases/assets/101", "Ignore untrusted response URLs")
         try require(requests == ["/repos/owner/private-app", "/repos/owner/private-app/releases/latest"], "Check repository permission before resolving release assets")
+
+        GitHubMockProtocol.responseURL = URL(string: "https://release-assets.githubusercontent.com/fixture/signed.xml")!
+        GitHubMockProtocol.handler = { request in
+            try require(request.value(forHTTPHeaderField: "Accept") == "application/octet-stream", "Resolve private assets before Sparkle overrides Accept")
+            try require(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-credential", "Authenticate the asset API request")
+            return (200, Data("signed-feed".utf8))
+        }
+        let resolved = try await client.resolveFeedDownloadURL(feed, token: "test-credential")
+        try require(resolved.host == "release-assets.githubusercontent.com", "Use GitHub's temporary CDN URL for Sparkle")
+        GitHubMockProtocol.responseURL = URL(string: "https://untrusted.invalid/feed.xml")!
+        do { _ = try await client.resolveFeedDownloadURL(feed, token: "test-credential"); throw Failure(message: "Untrusted CDN accepted") }
+        catch GitHubUpdateError.invalidResponse {}
+        GitHubMockProtocol.responseURL = nil
 
         for malformed in [release.replacingOccurrences(of: #""draft":false"#, with: #""draft":true"#),
                           release.replacingOccurrences(of: #""prerelease":false"#, with: #""prerelease":true"#),

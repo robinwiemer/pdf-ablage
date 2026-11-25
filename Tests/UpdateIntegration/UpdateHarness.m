@@ -19,10 +19,16 @@
         [self finish:@"INSTALLED_AND_RELAUNCHED" success:YES]; return;
     }
     self.updater = [[SPUUpdater alloc] initWithHostBundle:NSBundle.mainBundle applicationBundle:NSBundle.mainBundle userDriver:self delegate:self];
-    self.updater.httpHeaders = @{@"Authorization": @"Bearer synthetic-update-test", @"Accept": @"application/octet-stream"};
+    self.updater.httpHeaders = nil;
     NSError *error;
     if (![self.updater startUpdater:&error]) { [self finish:error.description success:NO]; return; }
     [self.updater checkForUpdates];
+}
+- (void)updater:(SPUUpdater *)updater willDownloadUpdate:(SUAppcastItem *)item withRequest:(NSMutableURLRequest *)request {
+    if ([request.URL.host isEqualToString:@"127.0.0.1"]) {
+        [request setValue:@"Bearer synthetic-update-test" forHTTPHeaderField:@"Authorization"];
+        [request setValue:@"application/octet-stream" forHTTPHeaderField:@"Accept"];
+    }
 }
 - (void)showUpdatePermissionRequest:(SPUUpdatePermissionRequest *)request reply:(void (^)(SUUpdatePermissionResponse *))reply {
     reply([[SUUpdatePermissionResponse alloc] initWithAutomaticUpdateChecks:NO sendSystemProfile:NO]);

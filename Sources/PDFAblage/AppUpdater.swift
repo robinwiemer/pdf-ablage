@@ -15,6 +15,7 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
     private var observation: NSKeyValueObservation?
     private var timer: Timer?
     private var feedURL: URL?
+    private var downloadToken: String?
     private var isPreparing = false
     private var didPresentAuthenticationError = false
     private var startupError: Error?
@@ -64,8 +65,11 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
                 if userInitiated { showConnection = true }
                 return
             }
-            feedURL = try await GitHubUpdateClient(repository: repository).latestFeedURL(token: token)
-            updater.httpHeaders = ["Authorization": "Bearer \(token)", "Accept": "application/octet-stream", "X-GitHub-Api-Version": "2022-11-28"]
+            let client = try GitHubUpdateClient(repository: repository)
+            let assetURL = try await client.latestFeedURL(token: token)
+            feedURL = try await client.resolveFeedDownloadURL(assetURL, token: token)
+            downloadToken = token
+            updater.httpHeaders = nil
             if userInitiated { updater.checkForUpdates() } else { updater.checkForUpdatesInBackground() }
         } catch {
             if case GitHubUpdateError.invalidToken = error {
@@ -100,6 +104,7 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
         do {
             try GitHubCredential.delete(repository: repository)
             controller?.updater.httpHeaders = nil
+            downloadToken = nil
             feedURL = nil; isConnected = false; connectionError = nil
         } catch { connectionError = error.localizedDescription }
     }
@@ -111,5 +116,13 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
     }
 
     func feedURLString(for updater: SPUUpdater) -> String? { feedURL?.absoluteString }
+    func updater(_ updater: SPUUpdater, willDownloadUpdate item: SUAppcastItem, with request: NSMutableURLRequest) {
+        let prefix = "https://api.github.com/repos/\(repository)/releases/assets/"
+        guard let url = request.url, url.absoluteString.hasPrefix(prefix),
+              Int64(url.absoluteString.dropFirst(prefix.count)) != nil, let token = downloadToken else { return }
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+    }
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) { prepareForRelaunch?() }
 }

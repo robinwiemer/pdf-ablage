@@ -117,6 +117,14 @@ if __name__ == "__main__":
             login = subprocess.run([cli or str(local_cli), "auth", "token", "--hostname", "github.com"], capture_output=True, text=True)
             if login.returncode == 0:
                 token = login.stdout.strip()
+    if not token and sys.platform == "darwin":
+        credential = subprocess.run([
+            "/usr/bin/security", "find-generic-password",
+            "-s", "de.robinwiemer.pdfablage.github-updates",
+            "-a", config["repository"], "-w"
+        ], capture_output=True, text=True)
+        if credential.returncode == 0:
+            token = credential.stdout.strip()
     if not token:
         print("Benötigt: GitHub-Zugangsschlüssel nur für pdf-ablage, Contents: Read and write.")
         token = getpass.getpass("GitHub-Zugangsschlüssel (wird nicht gespeichert): ").strip()

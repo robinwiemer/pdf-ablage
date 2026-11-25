@@ -34,6 +34,9 @@ class Server(http.server.BaseHTTPRequestHandler):
             if authenticated:
                 self.send_error(400, "Authentication must not leak across hosts")
                 return
+        elif self.headers.get("Accept") != "application/octet-stream":
+            self.send_error(406, "Asset API requires octet-stream")
+            return
         elif not authenticated:
             self.send_error(401)
             return
@@ -87,7 +90,7 @@ try:
             info = plistlib.loads((PROJECT / "dist/PDF-Ablage.app/Contents/Info.plist").read_bytes())
             info.update(CFBundleIdentifier=app_id, CFBundleExecutable="UpdateHarness", CFBundleVersion=build,
                         CFBundleShortVersionString="0.3.0" if build == "1" else "0.3.1",
-                        SUPublicEDKey=(QA / "fixture-public-key").read_text(), SUFeedURL=BASE + feed_path,
+                        SUPublicEDKey=(QA / "fixture-public-key").read_text(), SUFeedURL=BASE.replace("127.0.0.1", "localhost") + "/cdn" + feed_path,
                         QAResultPath=str(result), QAExpectedResult="reject" if scenario.startswith("tampered") else scenario,
                         NSAppTransportSecurity={"NSAllowsLocalNetworking": True, "NSAllowsArbitraryLoads": True})
             (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
@@ -132,7 +135,7 @@ try:
                 installed = plistlib.loads((old_app / "Contents/Info.plist").read_bytes())
                 assert installed["CFBundleVersion"] == "1", "Tampered update replaced the app"
             process.wait(timeout=10)
-        assert any(path == feed_path and authorized for path, authorized in REQUESTS)
+        assert any(path == "/cdn" + feed_path and not authorized for path, authorized in REQUESTS)
         if scenario in ("install", "tampered-archive"):
             assert any(path == archive_path and authorized for path, authorized in REQUESTS)
         print(f"UPDATE_PASS: {scenario}", flush=True)
