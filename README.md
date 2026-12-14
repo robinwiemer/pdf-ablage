@@ -1,6 +1,6 @@
 # PDF-Ablage
 
-Native macOS-App für eine bessere PDF-Ansicht in bestehenden Finder- und OneDrive-Ordnern. SwiftUI/AppKit, PDFKit, lokale Vision-OCR und SQLite-FTS5; Sparkle 2 für signierte Programmupdates aus einem privaten GitHub-Repository. Die PDF-Verarbeitung bleibt lokal; es gibt keine eigene Cloud-Synchronisierung.
+Native macOS-App für eine bessere PDF-Ansicht in bestehenden Finder- und OneDrive-Ordnern. SwiftUI/AppKit, PDFKit, lokale Vision-OCR und SQLite-FTS5; Sparkle 2 für signierte Programmupdates über öffentliche GitHub-Releases. Die PDF-Verarbeitung bleibt lokal; es gibt keine eigene Cloud-Synchronisierung.
 
 ## Starten
 
@@ -8,38 +8,27 @@ Die fertige App liegt unter **`dist/PDF-Ablage.app`**. Zum Installieren **`dist/
 
 Das erzeugte Paket ist für Apple Silicon gebaut, benötigt mindestens macOS 14 und ist lokal/ad hoc signiert. Eine Developer-ID-Notarisierung ist nicht enthalten. Zum eigenen Bauen reichen die Apple Command Line Tools mit Swift; vollständiges Xcode ist nicht erforderlich.
 
-## Private Programmupdates ab Version 0.3.0
+## Programmupdates
 
-Die App prüft beim Start und danach alle vier Stunden nach einer neuen fertigen GitHub-Version. Der Schalter **PDF-Ablage → Automatisch nach Updates suchen** kann diese Prüfung abschalten. **Nach Updates suchen …** prüft jederzeit manuell. Bei einer neuen Version erscheint das Installationsfenster; die App lädt das Paket, prüft dessen Signatur, installiert es und startet neu. Vor dem Neustart wird der Arbeitsbereich gespeichert. Quellcode und Downloads können vollständig privat bleiben.
+Die App prüft beim Start und danach alle vier Stunden nach einer neuen fertigen GitHub-Version. Unter **PDF-Ablage → Nach Updates suchen …** lässt sich die Suche manuell starten. Der Schalter **Automatisch nach Updates suchen** steuert die Hintergrundprüfungen. Sparkle lädt die öffentlichen Releases ohne GitHub-Anmeldung, prüft Feed und Paket anhand ihrer Signaturen und bietet die Installation an. Vor dem Neustart speichert die App den Arbeitsbereich.
 
-Die Version mit eingebautem Updater muss auf jedem Mac zunächst einmal manuell installiert werden. Ältere Versionen bis 0.2.2 haben noch keine Update-Funktion. Die bisherige Voraussetzung bleibt: Apple Silicon und macOS 14 oder neuer. Ein kostenpflichtiges Apple-Entwicklerkonto ist für diesen privaten Ablauf nicht eingerichtet; beim ersten Start kann macOS die Freigabe unter **Systemeinstellungen → Datenschutz & Sicherheit → Dennoch öffnen** verlangen.
-
-Version **0.3.1** korrigiert den Abruf privater GitHub-Feeds. Version 0.3.0 muss dafür einmal manuell ersetzt werden; danach bleibt die Signaturprüfung vollständig aktiv.
-
-### GitHub einmalig einrichten
-
-1. Dieses Verzeichnis in **GitHub Desktop** öffnen; es ist bereits ein lokales Git-Repository. Die Dateien committen und **Publish repository** wählen. Konto: `robinwiemer`, Name: `pdf-ablage`, **Keep this code private** eingeschaltet lassen. Der vorbereitete Update-Kanal ist `robinwiemer/pdf-ablage`. `.build/`, `dist/` und private Schlüsseldateien werden nicht in Git aufgenommen.
-2. Für den Mac, der neue Versionen veröffentlicht, auf GitHub einen **fine-grained personal access token** erstellen: Resource owner `robinwiemer`, **Only select repositories → pdf-ablage**, **Repository permissions → Contents → Read and write**. Das Veröffentlichungsskript verwendet eine bestehende GitHub-CLI-Anmeldung oder den für dieses Projekt im Schlüsselbund gespeicherten App-Zugang (auf dem Veröffentlichungs-Mac mit Contents: Read and write). Andernfalls wird der Token verdeckt abgefragt und vom Skript nicht gespeichert. Einen Ablaufzeitpunkt passend zur gewünschten Nutzung wählen; bei Ablauf muss ein neuer Token erstellt werden.
-3. **Neue-Version.command** doppelklicken. Für die erste Veröffentlichung `0.3.0` verwenden. Das Skript baut und signiert lokal, lässt den Quellstand in GitHub Desktop committen und hochladen und veröffentlicht anschließend das private Release. Falls ein GitHub-Token abgefragt wird, diesen ausschließlich in das lokale Terminal eingeben. Beim ersten Signieren die macOS-Schlüsselbundabfrage für `sign_update` beziehungsweise `generate_appcast` erlauben.
-4. Auf jedem Mac in der App **PDF-Ablage → GitHub für Updates verbinden …** wählen. Der Link öffnet die Erstellung eines passenden Tokens. Für Macs, die nur Updates laden, genügt **Contents → Read** für dieses eine Repository. Den Token in das geschützte Eingabefeld einfügen und verbinden. Er wird im macOS-Schlüsselbund dieses Macs gespeichert und weder in den Programmcode noch in die Ordnerdateien geschrieben. Die Verbindung lässt sich dort auch trennen oder erneuern. GitHub Desktop allein meldet die PDF-App nicht an.
-
-Neue Versionen werden bewusst als **GitHub Release** veröffentlicht. Ein Commit oder Push alleine verteilt noch kein Update. Entwürfe und Vorabversionen werden nicht installiert. Der Publisher lädt zuerst das ZIP in einen privaten Release-Entwurf, erzeugt den Feed mit der authentifizierten GitHub-Asset-Adresse, signiert ihn erneut und veröffentlicht erst dann das vollständige Release. Bereits veröffentlichte Versionen werden nicht überschrieben.
+Wer noch eine Ausgabe mit dem Menüpunkt **GitHub für Updates verbinden …** verwendet, wechselt einmal auf die öffentliche Version. Dafür das neue ZIP entpacken und die App über die bisherige Kopie in **Programme** ziehen. Macs mit bereits eingerichtetem GitHub-Zugang können die neue Version auch über ihren bisherigen Updater beziehen, sobald das Release veröffentlicht ist.
 
 ### Neue Version veröffentlichen
 
 **Neue-Version.command** führt durch den Ablauf. Alternativ im Terminal:
 
 ```sh
-./scripts/release.sh 0.3.1           # App bauen, Buildnummer erhöhen, ZIP signieren
+./scripts/release.sh 0.3.2           # App bauen, Buildnummer erhöhen, ZIP signieren
 # Änderungen in GitHub Desktop committen und Push origin ausführen
-./scripts/release.sh 0.3.1 --publish # privates Release vollständig veröffentlichen
+./scripts/release.sh 0.3.2 --publish # öffentliches GitHub-Release veröffentlichen
 ```
 
-Die Versionsnummer muss steigen; eine neue Versionsnummer erhöht auch die interne Buildnummer. Zum Veröffentlichen müssen der lokale Git-Stand und der Hauptzweig `main` auf GitHub übereinstimmen. Der Publisher bricht bei einem öffentlichen Repository ab. Zum Veröffentlichen wird Python 3 mit der Standardbibliothek benötigt; GitHub CLI ist nicht erforderlich. Der optionale Umgebungswert `PDF_ABLAGE_GITHUB_TOKEN` wird nur während des jeweiligen Prozesses verwendet.
+Der Update-Kanal ist `robinwiemer/pdf-ablage`. Beim Veröffentlichen müssen der lokale Git-Stand und der Hauptzweig `main` auf GitHub übereinstimmen. Das Skript bereitet ZIP und signierten Feed in einem Release-Entwurf vor und veröffentlicht beide gemeinsam. Eine veröffentlichte Version hat eine eigene Versionsnummer. Ein Commit allein erscheint noch nicht als Update.
 
-Der private Update-Signierschlüssel liegt unter dem Konto `de.robinwiemer.pdfablage` im macOS-Schlüsselbund des ursprünglichen Macs. Er bleibt dort; `Resources/Updates.json` enthält nur den öffentlichen Prüfschlüssel, das Repository und den Kontonamen. Neue Versionen deshalb auf diesem Mac signieren und den Schlüsselbund im normalen Mac-Backup sichern. Andere Macs benötigen zum Installieren nur ihren GitHub-Zugang. Da die App lokal/ad hoc signiert wird, kann macOS nach dem Austausch einer Version den Zugriff auf den gespeicherten GitHub-Zugang erneut bestätigen lassen.
+Nur für die Veröffentlichung benötigt das Skript einen GitHub-Zugang mit **Contents: Read and write** für `pdf-ablage`. Es verwendet `PDF_ABLAGE_GITHUB_TOKEN`, eine bestehende Anmeldung der GitHub CLI oder eine verdeckte Eingabe im Terminal. Auf dem Veröffentlichungs-Mac liegt der Sparkle-Signierschlüssel unter dem Konto `de.robinwiemer.pdfablage` im macOS-Schlüsselbund. Das ausgelieferte App-Paket enthält den öffentlichen Prüfschlüssel aus `Resources/Updates.json`.
 
-GitHub erhält bei einer Prüfung die technisch nötigen Anfragen zu Repository und Release. PDF-Dateien, OCR-Texte und Suchindex werden nicht an GitHub übertragen. Der Updater verwendet HTTPS, prüft den signierten Feed und die Paket-Signatur vor dem Entpacken und bewahrt keine GitHub-Zugangsschlüssel in Git oder Konfigurationsdateien auf.
+GitHub erhält bei der Update-Prüfung die für den Download erforderlichen Anfragen. PDF-Dateien, OCR-Texte und Suchindex werden lokal verarbeitet.
 
 ### Update-Prüfungen
 
@@ -47,7 +36,7 @@ GitHub erhält bei einer Prüfung die technisch nötigen Anfragen zu Repository 
 python3 scripts/update-smoke.py    # vorher ./scripts/build-app.sh ausführen
 ```
 
-Die Prüfung erzeugt ausschließlich künstliche, sandboxgeschützte Test-Apps unter `.build/qa/`. Sie prüft authentifizierten Download, Weiterleitungen ohne Weitergabe des Zugangsschlüssels an den anderen Host, tatsächlichen Austausch der App und Neustart, „bereits aktuell“ sowie Ablehnung manipulierter Feeds und Pakete. Die Test-Signierschlüssel sind unabhängig vom echten Schlüssel und werden danach gelöscht. Sie verändert weder die produktive App noch vorhandene PDFs. Die Kernprüfungen simulieren zusätzlich private GitHub-Antworten, fehlende Berechtigungen, abgelaufene Tokens, unvollständige Releases und fehlendes Internet.
+Die Prüfung erzeugt synthetische, sandboxgeschützte Test-Apps unter `.build/qa/`. Sie prüft anonyme Downloads über Weiterleitungen, Downloads aus älteren signierten Feeds, den Austausch der App mit anschließendem Neustart sowie die Ablehnung manipulierter Feeds und Pakete. Die Test-Signierschlüssel werden danach gelöscht.
 
 ## Arbeiten mit Dateien
 

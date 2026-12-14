@@ -25,8 +25,7 @@
     [self.updater checkForUpdates];
 }
 - (void)updater:(SPUUpdater *)updater willDownloadUpdate:(SUAppcastItem *)item withRequest:(NSMutableURLRequest *)request {
-    if ([request.URL.host isEqualToString:@"127.0.0.1"]) {
-        [request setValue:@"Bearer synthetic-update-test" forHTTPHeaderField:@"Authorization"];
+    if ([request.URL.host isEqualToString:@"127.0.0.1"] && [request.URL.path containsString:@"/releases/assets/"]) {
         [request setValue:@"application/octet-stream" forHTTPHeaderField:@"Accept"];
     }
 }

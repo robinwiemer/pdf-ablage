@@ -5,9 +5,9 @@ cd "$project_dir"
 source scripts/sparkle-tools.sh
 if [[ "${1:-}" == "--help" || $# -lt 1 || $# -gt 2 || ( $# -eq 2 && "$2" != "--publish" ) ]]; then
     print 'Verwendung: ./scripts/release.sh VERSION [--publish]'
-    print 'Beispiel:   ./scripts/release.sh 0.3.1 --publish'
+    print 'Beispiel:   ./scripts/release.sh 0.3.2 --publish'
     print 'Ohne --publish wird nur das lokal signierte ZIP vorbereitet.'
-    print 'Mit --publish entsteht ein privates GitHub Release mit signiertem Update-Feed.'
+    print 'Mit --publish entsteht ein öffentliches GitHub-Release mit signiertem Update-Feed.'
     exit 0
 fi
 release_version="$1"

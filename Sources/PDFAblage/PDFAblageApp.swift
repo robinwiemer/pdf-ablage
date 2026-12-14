@@ -13,20 +13,13 @@ struct PDFAblageApp: App {
                     delegate.model = model
                     appUpdater.prepareForRelaunch = { [weak appModel = model] in appModel?.shutdown() }
                     appUpdater.start()
-                    if ProcessInfo.processInfo.arguments.contains("--ui-update-settings"),
-                       AppModel.argument("--ui-test-storage")?.contains("/.build/qa/") == true {
-                        appUpdater.showConnection = true
-                    }
                 }
-                .sheet(isPresented: $appUpdater.showConnection) { GitHubConnectionView(updater: appUpdater) }
         }
         .defaultSize(width: 1250, height: 820)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Nach Updates suchen …") { appUpdater.checkForUpdates() }
-                    .disabled(!appUpdater.canCheckForUpdates)
-                Button("GitHub für Updates verbinden …") { appUpdater.showConnection = true }
                     .disabled(!appUpdater.canCheckForUpdates)
                 Toggle("Automatisch nach Updates suchen", isOn: Binding(
                     get: { appUpdater.automaticallyChecksForUpdates },
@@ -111,9 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     @MainActor private func snapshot(to path: String) {
         let path = path == "AUTO" ? FileManager.default.temporaryDirectory.appendingPathComponent("PDF-Ablage-welcome.png").path : path
-        let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })
-        let snapshotWindow = ProcessInfo.processInfo.arguments.contains("--ui-update-settings") ? (window?.attachedSheet ?? window) : window
-        guard let view = snapshotWindow?.contentView,
+        guard let view = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })?.contentView,
               let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
             fputs("UI_SNAPSHOT_FAILED\n", stderr); NSApp.terminate(nil); return
         }
@@ -124,11 +115,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         print("UI_STATE roots=\(model?.roots.count ?? 0) documents=\(model?.hits.count ?? 0) indexed=\(model?.coverage.indexed ?? 0)")
         if let model { print("UI_SORT \(model.selectedSort.field.rawValue) \(model.selectedSort.direction.rawValue)") }
-        if ProcessInfo.processInfo.arguments.contains("--ui-update-settings"),
-           let sheet = snapshotWindow, let parent = sheet.sheetParent {
-            parent.endSheet(sheet)
-            sheet.orderOut(nil)
-        }
         NSApp.terminate(nil)
     }
     func applicationWillTerminate(_ notification: Notification) {

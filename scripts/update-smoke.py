@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Exercise authenticated Sparkle updates using sandboxed synthetic apps only."""
+"""Exercise public, signed Sparkle updates using sandboxed synthetic apps only."""
 from __future__ import annotations
 import http.server
-import os
 import plistlib
 import shutil
 import subprocess
@@ -27,28 +26,24 @@ def run(*args, **kwargs):
 
 class Server(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        authenticated = self.headers.get("Authorization") == "Bearer synthetic-update-test"
+        authenticated = self.headers.get("Authorization") is not None
         REQUESTS.append((self.path, authenticated))
         path_key = self.path.split("?")[0]
-        if path_key.startswith("/cdn/"):
-            if authenticated:
-                self.send_error(400, "Authentication must not leak across hosts")
+        if authenticated:
+            self.send_error(400, "Public updates must never send an Authorization header")
+            return
+        if path_key not in FILES:
+            self.send_error(404)
+            return
+        if not path_key.startswith("/cdn/"):
+            if "/releases/assets/" in path_key and self.headers.get("Accept") != "application/octet-stream":
+                self.send_error(406, "Legacy asset API requires octet-stream")
                 return
-        elif self.headers.get("Accept") != "application/octet-stream":
-            self.send_error(406, "Asset API requires octet-stream")
-            return
-        elif not authenticated:
-            self.send_error(401)
-            return
-        else:
             self.send_response(302)
             self.send_header("Location", BASE.replace("127.0.0.1", "localhost") + "/cdn" + path_key)
             self.end_headers()
             return
-        path = FILES.get(path_key)
-        if path is None:
-            self.send_error(404)
-            return
+        path = FILES[path_key]
         content = path.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
@@ -68,13 +63,14 @@ try:
     run("swift", "-module-cache-path", PROJECT / ".build/module-cache", PROJECT / "Tests/UpdateIntegration/make-test-key.swift", QA)
     run("clang", "-fobjc-arc", "-F", FRAMEWORK.parent, "-framework", "AppKit", "-framework", "Sparkle",
         "-Wl,-rpath,@executable_path/../Frameworks", PROJECT / "Tests/UpdateIntegration/UpdateHarness.m", "-o", QA / "UpdateHarness")
-    for scenario in ("install", "no-update", "tampered-feed", "tampered-archive"):
+    for scenario in ("install", "legacy-archive", "no-update", "tampered-feed", "tampered-archive"):
         scenario_dir = QA / scenario
         scenario_dir.mkdir()
         app_id = "de.robinwiemer.pdfablage.qa." + uuid.uuid4().hex
         result = scenario_dir / "result.txt"
-        feed_path = f"/{scenario}/repos/fixture/private/releases/assets/100"
-        archive_path = f"/{scenario}/repos/fixture/private/releases/assets/200"
+        feed_path = f"/{scenario}/releases/latest/download/appcast.xml"
+        archive_prefix = f"/{scenario}/releases/download/v0.3.1/"
+        archive_path = f"/{scenario}/repos/fixture/public/releases/assets/200" if scenario == "legacy-archive" else archive_prefix + "PDF-Ablage-test.zip"
         entitlement = plistlib.loads((PROJECT / "Resources/PDF-Ablage.entitlements").read_bytes())
         entitlement["com.apple.security.temporary-exception.mach-lookup.global-name"] = [app_id + "-spks", app_id + "-spki"]
         entitlement["com.apple.security.temporary-exception.files.absolute-path.read-write"] = [str(scenario_dir) + "/"]
@@ -90,7 +86,7 @@ try:
             info = plistlib.loads((PROJECT / "dist/PDF-Ablage.app/Contents/Info.plist").read_bytes())
             info.update(CFBundleIdentifier=app_id, CFBundleExecutable="UpdateHarness", CFBundleVersion=build,
                         CFBundleShortVersionString="0.3.0" if build == "1" else "0.3.1",
-                        SUPublicEDKey=(QA / "fixture-public-key").read_text(), SUFeedURL=BASE.replace("127.0.0.1", "localhost") + "/cdn" + feed_path,
+                        SUPublicEDKey=(QA / "fixture-public-key").read_text(), SUFeedURL=BASE + feed_path,
                         QAResultPath=str(result), QAExpectedResult="reject" if scenario.startswith("tampered") else scenario,
                         NSAppTransportSecurity={"NSAllowsLocalNetworking": True, "NSAllowsArbitraryLoads": True})
             (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
@@ -99,12 +95,15 @@ try:
         release_dir.mkdir()
         archive = release_dir / "PDF-Ablage-test.zip"
         run("ditto", "-c", "-k", "--keepParent", new_app, archive)
-        run(TOOLS / "generate_appcast", "--ed-key-file", QA / "fixture-key", "--maximum-deltas", "0", "-o", release_dir / "appcast.xml", release_dir, stdout=subprocess.DEVNULL)
         feed = release_dir / "appcast.xml"
-        tree = ET.parse(feed)
-        tree.find("./channel/item/enclosure").set("url", BASE + archive_path)
-        tree.write(feed, encoding="utf-8", xml_declaration=True)
-        run(TOOLS / "sign_update", "--ed-key-file", QA / "fixture-key", feed, stdout=subprocess.DEVNULL)
+        run(TOOLS / "generate_appcast", "--ed-key-file", QA / "fixture-key", "--maximum-deltas", "0", "-o", feed,
+            "--download-url-prefix", BASE + archive_prefix, release_dir, stdout=subprocess.DEVNULL)
+        if scenario == "legacy-archive":
+            tree = ET.parse(feed)
+            tree.find("./channel/item/enclosure").set("url", BASE + archive_path)
+            tree.write(feed, encoding="utf-8", xml_declaration=True)
+            run(TOOLS / "sign_update", "--ed-key-file", QA / "fixture-key", feed, stdout=subprocess.DEVNULL)
+        run(TOOLS / "sign_update", "--ed-key-file", QA / "fixture-key", "--verify", feed, stdout=subprocess.DEVNULL)
         if scenario == "tampered-feed":
             feed.write_bytes(feed.read_bytes().replace(b"PDF-Ablage", b"Unexpected-App"))
         elif scenario == "tampered-archive":
@@ -124,7 +123,7 @@ try:
                 process.terminate()
                 raise RuntimeError(f"{scenario}: no result; see {scenario_dir / 'app.log'}")
             output = result.read_text()
-            if scenario == "install":
+            if scenario in ("install", "legacy-archive"):
                 assert output == "INSTALLED_AND_RELAUNCHED", output
                 installed = plistlib.loads((old_app / "Contents/Info.plist").read_bytes())
                 assert installed["CFBundleVersion"] == "2"
@@ -136,10 +135,10 @@ try:
                 assert installed["CFBundleVersion"] == "1", "Tampered update replaced the app"
             process.wait(timeout=10)
         assert any(path == "/cdn" + feed_path and not authorized for path, authorized in REQUESTS)
-        if scenario in ("install", "tampered-archive"):
-            assert any(path == archive_path and authorized for path, authorized in REQUESTS)
+        if scenario in ("install", "legacy-archive", "tampered-archive"):
+            assert any(path == "/cdn" + archive_path and not authorized for path, authorized in REQUESTS)
         print(f"UPDATE_PASS: {scenario}", flush=True)
-    assert all(authorized == (not path.startswith("/cdn/")) for path, authorized in REQUESTS), "Authentication header crossed the wrong host"
+    assert not any(authorized for _, authorized in REQUESTS), "An update request included an Authorization header"
     print(f"UPDATE_CHECKS_PASSED: {QA}")
 finally:
     server.shutdown()

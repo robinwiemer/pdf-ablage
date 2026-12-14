@@ -22,7 +22,7 @@ def configure(project: Path, plist_path: Path) -> None:
     config = configuration(project)
     with plist_path.open("rb") as file:
         info = plistlib.load(file)
-    info["SUFeedURL"] = f'https://api.github.com/repos/{config["repository"]}/releases/latest'
+    info["SUFeedURL"] = f'https://github.com/{config["repository"]}/releases/latest/download/appcast.xml'
     info["PDFAblageGitHubRepository"] = config["repository"]
     info["SUPublicEDKey"] = config["publicKey"]
     with plist_path.open("wb") as file:

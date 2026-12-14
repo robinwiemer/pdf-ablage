@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish a complete private GitHub release; never save the access token."""
+"""Publish a complete public GitHub release; never save the access token."""
 from __future__ import annotations
 import argparse
 import getpass
@@ -13,11 +13,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 PROJECT = Path(__file__).resolve().parent.parent
-SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 
 
 class GitHub:
@@ -57,8 +55,8 @@ def publish(directory: Path, github: GitHub, config: dict) -> None:
     version, build = info["CFBundleShortVersionString"], info["CFBundleVersion"]
     if info["PDFAblageGitHubRepository"] != github.repository:
         raise ValueError("Das App-Paket ist für ein anderes Repository gebaut.")
-    if not github.request("")["private"]:
-        raise ValueError("Abbruch: Dieses Projekt soll ausschließlich privat veröffentlicht werden.")
+    if github.request("")["private"]:
+        raise ValueError("Für Downloads ohne Anmeldung muss das GitHub-Repository öffentlich sein.")
     status = subprocess.check_output(["git", "status", "--porcelain"], cwd=PROJECT, text=True)
     if status.strip():
         raise ValueError("Bitte die fertigen Änderungen zuerst in GitHub Desktop committen und mit Push origin hochladen.")
@@ -76,32 +74,25 @@ def publish(directory: Path, github: GitHub, config: dict) -> None:
             raise
         release = github.request("/releases", "POST", {
             "tag_name": tag, "target_commitish": local_commit, "name": f"PDF-Ablage {version}",
-            "body": f"Private Version {version} (Build {build}) für macOS 14 oder neuer, Apple Silicon.",
+            "body": f"Version {version} (Build {build}) für macOS 14 oder neuer, Apple Silicon.",
             "draft": True, "prerelease": False})
     release_id = release["id"]
     # Resume only an unpublished draft. Published assets are never replaced.
     for asset in github.request(f"/releases/{release_id}/assets"):
         if asset["name"] in (archive.name, "appcast.xml"):
             github.request(f'/releases/assets/{asset["id"]}', "DELETE")
-    asset = github.request(f"/releases/{release_id}/assets?name={urllib.parse.quote(archive.name)}", "POST", binary=archive.read_bytes())
+    github.request(f"/releases/{release_id}/assets?name={urllib.parse.quote(archive.name)}", "POST", binary=archive.read_bytes())
     tools = PROJECT / ".build/sparkle-tools/bin"
-    subprocess.run([str(tools / "generate_appcast"), "--account", config["keychainAccount"],
-                    "--maximum-deltas", "0", "-o", str(directory / "appcast.xml"), "--download-url-prefix",
-                    f"https://github.com/{github.repository}/releases/download/{tag}/", str(directory)], check=True)
     feed = directory / "appcast.xml"
-    tree = ET.parse(feed)
-    enclosure = tree.find("./channel/item/enclosure")
-    if enclosure is None:
-        raise ValueError("Der Update-Feed enthält keinen Download.")
-    enclosure.set("url", f'https://api.github.com/repos/{github.repository}/releases/assets/{asset["id"]}')
-    tree.write(feed, encoding="utf-8", xml_declaration=True)
-    # Re-sign after replacing the public URL with the authenticated asset API URL.
-    subprocess.run([str(tools / "sign_update"), "--account", config["keychainAccount"], str(feed)], check=True)
+    feed.unlink(missing_ok=True)
+    subprocess.run([str(tools / "generate_appcast"), "--account", config["keychainAccount"],
+                    "--maximum-deltas", "0", "-o", str(feed), "--download-url-prefix",
+                    f"https://github.com/{github.repository}/releases/download/{tag}/", str(directory)], check=True)
     subprocess.run([str(tools / "sign_update"), "--account", config["keychainAccount"], "--verify", str(feed)], check=True)
     subprocess.run([sys.executable, str(PROJECT / "scripts/verify-release.py"), str(directory)], check=True)
     github.request(f"/releases/{release_id}/assets?name=appcast.xml", "POST", binary=feed.read_bytes())
     github.request(f"/releases/{release_id}", "PATCH", {"draft": False, "make_latest": "true"})
-    print(f"Privates Update veröffentlicht: https://github.com/{github.repository}/releases/tag/{tag}")
+    print(f"Update veröffentlicht: https://github.com/{github.repository}/releases/tag/{tag}")
 
 
 if __name__ == "__main__":
@@ -117,18 +108,10 @@ if __name__ == "__main__":
             login = subprocess.run([cli or str(local_cli), "auth", "token", "--hostname", "github.com"], capture_output=True, text=True)
             if login.returncode == 0:
                 token = login.stdout.strip()
-    if not token and sys.platform == "darwin":
-        credential = subprocess.run([
-            "/usr/bin/security", "find-generic-password",
-            "-s", "de.robinwiemer.pdfablage.github-updates",
-            "-a", config["repository"], "-w"
-        ], capture_output=True, text=True)
-        if credential.returncode == 0:
-            token = credential.stdout.strip()
     if not token:
         print("Benötigt: GitHub-Zugangsschlüssel nur für pdf-ablage, Contents: Read and write.")
         token = getpass.getpass("GitHub-Zugangsschlüssel (wird nicht gespeichert): ").strip()
     try:
         publish(args.directory.resolve(), GitHub(config["repository"], token), config)
     except (ValueError, RuntimeError, urllib.error.URLError, subprocess.CalledProcessError) as error:
-        parser.exit(1, f"Veröffentlichung abgebrochen: {error}\nEin bereits angelegter Release-Entwurf bleibt privat und kann erneut verwendet werden.\n")
+        parser.exit(1, f"Veröffentlichung abgebrochen: {error}\nEin bereits angelegter Release-Entwurf kann erneut verwendet werden.\n")

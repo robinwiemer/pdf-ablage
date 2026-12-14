@@ -573,7 +573,6 @@ struct CheckRunner {
         setvbuf(stdout, nil, _IONBF, 0)
         let suite = CoreChecks()
         let checks: [(String, () async throws -> Void)] = [
-            ("Private GitHub updates, authentication and invalid releases", GitHubUpdateChecks.run),
             ("Copies preserve originals and handle collisions", suite.testCopyNeverOverwritesAndLeavesSourceUnchanged),
             ("Create, rename and move without overwriting", suite.testFolderRenameAndMovePreserveBothFilesOnConflict),
             ("Path traversal and symlink containment", suite.testContainmentRejectsTraversalAndSymlinkEscapes),
